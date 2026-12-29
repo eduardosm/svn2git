@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+### Other
+
+- MSRV has been bumped to 1.95.
+
 ## 0.4.0 (2025-12-23)
 
 ### Breaking

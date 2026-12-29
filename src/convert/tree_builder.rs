@@ -300,10 +300,10 @@ impl TreeBuilder {
             &mut git_wrap::Importer,
         ) -> Result<(), ConvertError>,
     ) -> Result<ObjectId, ConvertError> {
-        if !node.modified {
-            if let Some(base_oid) = node.base_oid {
-                return Ok(base_oid);
-            }
+        if !node.modified
+            && let Some(base_oid) = node.base_oid
+        {
+            return Ok(base_oid);
         }
 
         let mut entries = Vec::new();
