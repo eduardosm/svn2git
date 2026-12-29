@@ -741,15 +741,20 @@ impl Data {
                 obj_kind,
                 &mut tmp_file,
                 obj_size,
-                &mut gix_features::progress::Discard,
+                &mut gix_utils::progress::Discard,
                 &std::sync::atomic::AtomicBool::new(false),
             )
-            .map_err(|e| match e {
-                gix_hash::io::Error::Io(e) => ImportError::ReadFileError {
-                    path: tmp_path.clone(),
-                    error: e,
-                },
-                gix_hash::io::Error::Hasher(e) => super::convert_hash_error(e),
+            .map_err(|e| {
+                // Only a SHA-1 collision attack is classified as corruption,
+                // read errors are not.
+                if e.is_corrupted() {
+                    super::convert_hash_error(e)
+                } else {
+                    ImportError::ReadFileError {
+                        path: tmp_path.clone(),
+                        error: std::io::Error::other(e),
+                    }
+                }
             })?
         };
 
