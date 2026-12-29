@@ -60,7 +60,7 @@ impl crate::convert::GitMetaMaker for GitMetadataMaker<'_> {
 
         let msg_template = self.jinja_env.get_template("commit_msg").unwrap();
         let message = msg_template
-            .render(&jinja_ctx)
+            .render(minijinja::value::Serde(&jinja_ctx))
             .map_err(|e| format!("failed to render git commit message: {e}"))?
             .replace("\r\n", "\n");
 
@@ -110,7 +110,7 @@ impl crate::convert::GitMetaMaker for GitMetadataMaker<'_> {
 
         let msg_template = self.jinja_env.get_template("tag_msg").unwrap();
         let message = msg_template
-            .render(&jinja_ctx)
+            .render(minijinja::value::Serde(&jinja_ctx))
             .map_err(|e| format!("failed to render git commit message: {e}"))?
             .replace("\r\n", "\n");
 
@@ -139,7 +139,7 @@ impl GitMetadataMaker<'_> {
         } else {
             let template = self.jinja_env.get_template("user_fallback").unwrap();
             let author = template
-                .render(jinja_ctx)
+                .render(minijinja::value::Serde(jinja_ctx))
                 .map_err(|e| format!("failed to render fallback author: {e}"))?;
             let Some((name, email)) = split_author_name_email(&author) else {
                 return Err(format!(

@@ -287,13 +287,10 @@ impl Stage<'_> {
                 ConvertError
             })?;
 
-        let mut parents = smallvec::SmallVec::new();
-        parents.extend(self.last_unbranched_commit);
-
         let git_commit_oid = self.git_import.put(
             gix_object::Commit {
                 tree: unbranch_rev_data.tree_oid,
-                parents,
+                parents: self.last_unbranched_commit.into_iter().collect(),
                 author: git_commit_meta.author,
                 committer: git_commit_meta.committer,
                 encoding: None,
@@ -380,9 +377,11 @@ impl Stage<'_> {
                 ConvertError
             })?;
 
-        let mut parents = smallvec::SmallVec::new();
-        parents.extend(parent_commit.map(|c| self.branch_rev_git_data[&c].git_commit_oid));
-        parents.extend(git_merges);
+        let parents = parent_commit
+            .map(|c| self.branch_rev_git_data[&c].git_commit_oid)
+            .into_iter()
+            .chain(git_merges)
+            .collect();
 
         let git_commit_oid = self.git_import.put(
             gix_object::Commit {

@@ -51,7 +51,7 @@ pub(crate) enum ImportError {
         error: std::io::Error,
     },
     Sha1Collision {
-        hash: ObjectId,
+        error: Box<dyn std::error::Error + Send + Sync>,
     },
 }
 
@@ -115,18 +115,17 @@ impl std::fmt::Display for ImportError {
             Self::OtherIoError { ref error } => {
                 write!(f, "{error}")
             }
-            Self::Sha1Collision { hash } => {
-                write!(f, "SHA-1 collision attack with hash {hash}")
+            Self::Sha1Collision { ref error } => {
+                write!(f, "{error}")
             }
         }
     }
 }
 
-fn convert_hash_error(error: gix_hash::hasher::Error) -> ImportError {
-    match error {
-        gix_hash::hasher::Error::CollisionAttack { digest } => {
-            ImportError::Sha1Collision { hash: digest }
-        }
+fn convert_hash_error(error: impl std::error::Error + Send + Sync + 'static) -> ImportError {
+    // Computing a hash only fails when a SHA-1 collision attack is detected.
+    ImportError::Sha1Collision {
+        error: Box::new(error),
     }
 }
 
