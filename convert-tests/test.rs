@@ -527,13 +527,13 @@ fn check_git_tag(git_repo: &gix::Repository, git_tag: &defs::GitTag) -> Result<(
         check_git_signature("tagger", &tagger, expected_tagger)?;
     }
 
-    if let Some(ref expected_msg) = git_tag.message {
-        if tag.message != *expected_msg {
-            return Err(format!(
-                "unexpected tag message: {:?} != {expected_msg:?}",
-                tag.message,
-            ));
-        }
+    if let Some(ref expected_msg) = git_tag.message
+        && tag.message != *expected_msg
+    {
+        return Err(format!(
+            "unexpected tag message: {:?} != {expected_msg:?}",
+            tag.message,
+        ));
     }
 
     Ok(())
@@ -647,13 +647,13 @@ fn check_git_signature(
         ));
     }
 
-    if let Some(ref expected_time) = expected.time {
-        if git_signature.time != expected_time {
-            return Err(format!(
-                "unexpected {which} time: {:?} != {:?}",
-                git_signature.time, expected_time,
-            ));
-        }
+    if let Some(ref expected_time) = expected.time
+        && git_signature.time != expected_time
+    {
+        return Err(format!(
+            "unexpected {which} time: {:?} != {:?}",
+            git_signature.time, expected_time,
+        ));
     }
 
     Ok(())

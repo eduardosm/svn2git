@@ -95,10 +95,10 @@ impl Stage<'_> {
         progress_print.set_progress("naming branches".into());
 
         let mut ref_name_map = Vec::new();
-        if !stage1_out.unbranched_rev_data.is_empty() {
-            if let Some(ref unbranched_name) = options.unbranched_name {
-                ref_name_map.push((unbranched_name.clone(), None));
-            }
+        if !stage1_out.unbranched_rev_data.is_empty()
+            && let Some(ref unbranched_name) = options.unbranched_name
+        {
+            ref_name_map.push((unbranched_name.clone(), None));
         }
 
         for (branch_i, branch_data) in stage1_out.branch_data.iter().enumerate() {

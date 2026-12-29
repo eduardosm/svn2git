@@ -910,14 +910,14 @@ impl Stage<'_> {
         for (entry_name, svn_tree_entry) in svn_tree.entries.iter() {
             match *svn_tree_entry {
                 svn_tree::NodeEntry::Dir(svn_sub_tree_oid) => {
-                    if !Self::ignore_directory(entry_name) {
-                        if let Some(files_sub_tree_oid) = tree_map[&svn_sub_tree_oid] {
-                            git_tree_entries.push(gix_object::tree::Entry {
-                                mode: EntryKind::Tree.into(),
-                                filename: entry_name.clone().into(),
-                                oid: files_sub_tree_oid,
-                            });
-                        }
+                    if !Self::ignore_directory(entry_name)
+                        && let Some(files_sub_tree_oid) = tree_map[&svn_sub_tree_oid]
+                    {
+                        git_tree_entries.push(gix_object::tree::Entry {
+                            mode: EntryKind::Tree.into(),
+                            filename: entry_name.clone().into(),
+                            oid: files_sub_tree_oid,
+                        });
                     }
                 }
                 svn_tree::NodeEntry::File {
@@ -1410,29 +1410,27 @@ impl Stage<'_> {
                 let mut partial_sub_path = Vec::new();
                 if let Some((from_rev, ref from_path)) = create_op.from {
                     let mut parent_is_branch = None;
-                    if from_path != b"" {
-                        if let DirClass::Branch(parent_branch_path, _, sub_path) =
+                    if from_path != b""
+                        && let DirClass::Branch(parent_branch_path, _, sub_path) =
                             self.options.classify_dir(from_path)
+                    {
+                        let parent_branch_commits = &self.branch_path_commits[parent_branch_path];
+                        let parent_branch_commit = match parent_branch_commits
+                            .binary_search_by_key(&from_rev, |&(c, _)| c)
                         {
-                            let parent_branch_commits =
-                                &self.branch_path_commits[parent_branch_path];
-                            let parent_branch_commit = match parent_branch_commits
-                                .binary_search_by_key(&from_rev, |&(c, _)| c)
-                            {
-                                Ok(i) => &parent_branch_commits[i],
-                                Err(i) => &parent_branch_commits[i - 1],
-                            };
-                            let parent_branch_commit = parent_branch_commit.1;
-                            let parent_branch = &self.branch_data
-                                [self.branch_rev_data[parent_branch_commit].branch];
+                            Ok(i) => &parent_branch_commits[i],
+                            Err(i) => &parent_branch_commits[i - 1],
+                        };
+                        let parent_branch_commit = parent_branch_commit.1;
+                        let parent_branch =
+                            &self.branch_data[self.branch_rev_data[parent_branch_commit].branch];
 
-                            let sub_path = concat_path(&parent_branch.partial_sub_path, sub_path);
-                            if sub_path.is_empty()
-                                || self.options.check_partial_branch(branch_path, is_tag)
-                            {
-                                parent_is_branch =
-                                    Some((parent_branch_commit, parent_branch_path, sub_path));
-                            }
+                        let sub_path = concat_path(&parent_branch.partial_sub_path, sub_path);
+                        if sub_path.is_empty()
+                            || self.options.check_partial_branch(branch_path, is_tag)
+                        {
+                            parent_is_branch =
+                                Some((parent_branch_commit, parent_branch_path, sub_path));
                         }
                     }
 
