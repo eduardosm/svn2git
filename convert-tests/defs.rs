@@ -5,6 +5,10 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Test {
     #[serde(rename = "svn-dump-source", default = "dump_source_uncompressed")]
     pub(crate) svn_dump_source: SvnDumpSource,
+    #[serde(rename = "svn-dump-split-before", default)]
+    pub(crate) svn_dump_split_before: Vec<Bytes>,
+    #[serde(rename = "svn-dump-truncate-before")]
+    pub(crate) svn_dump_truncate_before: Option<Bytes>,
     #[serde(rename = "svn-dump-version", default = "dump_version_2")]
     pub(crate) svn_dump_version: SvnDumpVersion,
     #[serde(rename = "svn-uuid")]

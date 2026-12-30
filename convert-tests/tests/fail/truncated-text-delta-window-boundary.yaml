@@ -1,0 +1,44 @@
+# The dump ends between the two windows of the delta.
+svn-dump-truncate-before: [0x00, 0x00, 0x03, 0x01, 0x03, 0x83, 0x64, 0x65, 0x66]
+svn-dump-version: 3
+
+svn-revs:
+  - props:
+      svn:log: init trunk
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: trunk/x
+        kind: file
+        action: add
+        text-delta: true
+        text: [
+          0x53, 0x56, 0x4E, 0x00, # header
+          # first window
+          0x00, # source view offset 0
+          0x00, # source view length 0
+          0x03, # target view length 3
+          0x01, # instructions length 1
+          0x03, # new data length 3
+          0x83, # new, length 3
+          0x61, 0x62, 0x63, # new data "abc"
+          # second window
+          0x00, # source view offset 0
+          0x00, # source view length 0
+          0x03, # target view length 3
+          0x01, # instructions length 1
+          0x03, # new data length 3
+          0x83, # new, length 3
+          0x64, 0x65, 0x66, # new data "def"
+        ]
+
+conv-params: |
+  branches = ["trunk"]
+  head = "trunk"
+
+failed: true
+
+logs: |
+  D svn2git::convert::stage1: importing SVN revision 1
+  E svn2git::convert::stage1: failed to apply SVN delta: failed to read delta: unexpected end of dump

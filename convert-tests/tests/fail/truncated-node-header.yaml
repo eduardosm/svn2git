@@ -1,0 +1,25 @@
+svn-dump-truncate-before: "action: add"
+
+svn-revs:
+  - props:
+      svn:log: init trunk
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+        props:
+          svn:ignore: "*.o"
+      - path: trunk/x
+        kind: file
+        action: add
+        text: "first line\nsecond line\n"
+
+conv-params: |
+  branches = ["trunk"]
+  head = "trunk"
+
+failed: true
+
+logs: |
+  D svn2git::convert::stage1: importing SVN revision 1
+  E svn2git::convert::stage1: failed to read SVN dump record: unexpected end of dump

@@ -104,6 +104,7 @@ fn parse_bool(s: &[u8]) -> Option<bool> {
 #[derive(Debug)]
 pub(crate) enum ReadError {
     Io(std::io::Error),
+    UnexpectedEof,
     BrokenHeader,
     InvalidVersion { version: Vec<u8> },
     MissingHeaderEntry { key: Vec<u8> },
@@ -113,6 +114,8 @@ pub(crate) enum ReadError {
     MismatchedContentLen,
     BrokenProperties,
 }
+
+const UNEXPECTED_EOF_MSG: &str = "unexpected end of dump";
 
 impl From<std::io::Error> for ReadError {
     #[inline]
@@ -125,6 +128,7 @@ impl std::fmt::Display for ReadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match *self {
             Self::Io(ref e) => write!(f, "failed to read source: {e}"),
+            Self::UnexpectedEof => write!(f, "{UNEXPECTED_EOF_MSG}"),
             Self::BrokenHeader => write!(f, "broken header"),
             Self::InvalidVersion { ref version } => {
                 write!(f, "invalid version: \"{}\"", version.escape_ascii())
@@ -156,8 +160,7 @@ pub(crate) struct DumpReader<'a> {
 
 impl<'a> DumpReader<'a> {
     pub(crate) fn new(source: &'a mut dyn std::io::BufRead) -> Result<Self, ReadError> {
-        let header = parse_header(source)?
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::UnexpectedEof))?;
+        let header = parse_header(source)?.ok_or(ReadError::UnexpectedEof)?;
 
         let version_key = b"SVN-fs-dump-format-version";
         let raw_version =
@@ -279,22 +282,8 @@ impl<'a> DumpReader<'a> {
 
             let properties = prop_content_len
                 .map(|prop_content_len| {
-                    let mut prop_stream = std::io::Read::take(&mut self.source, prop_content_len);
-                    match parse_properties(&mut prop_stream, false) {
-                        Ok(props) => {
-                            if prop_stream.limit() != 0 {
-                                Err(ReadError::BrokenProperties)
-                            } else {
-                                Ok(props.into_iter().map(|(k, v)| (k, v.unwrap())).collect())
-                            }
-                        }
-                        Err(e) => match e.kind() {
-                            std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof => {
-                                Err(ReadError::BrokenProperties)
-                            }
-                            _ => Err(ReadError::Io(e)),
-                        },
-                    }
+                    let props = read_properties(self.source, prop_content_len, false)?;
+                    Ok::<_, ReadError>(props.into_iter().map(|(k, v)| (k, v.unwrap())).collect())
                 })
                 .transpose()?;
 
@@ -428,25 +417,10 @@ impl<'a> DumpReader<'a> {
                         }
                     }
 
-                    let mut prop_stream = (&mut self.source).take(prop_content_len);
-                    match parse_properties(&mut prop_stream, has_deltas) {
-                        Ok(props) => {
-                            if prop_stream.limit() != 0 {
-                                Err(ReadError::BrokenProperties)
-                            } else {
-                                Ok(NodeProperties {
-                                    is_delta: has_deltas,
-                                    properties: props,
-                                })
-                            }
-                        }
-                        Err(e) => match e.kind() {
-                            std::io::ErrorKind::InvalidData | std::io::ErrorKind::UnexpectedEof => {
-                                Err(ReadError::BrokenProperties)
-                            }
-                            _ => Err(ReadError::Io(e)),
-                        },
-                    }
+                    Ok(NodeProperties {
+                        is_delta: has_deltas,
+                        properties: read_properties(self.source, prop_content_len, has_deltas)?,
+                    })
                 })
                 .transpose()?;
 
@@ -502,6 +476,10 @@ impl<'a> DumpReader<'a> {
     }
 }
 
+/// Reader for the text of a node.
+///
+/// It fails with `UnexpectedEof` when the dump ends before the text does, so
+/// the end of the stream always means that the whole text has been read.
 struct TextReader<'a> {
     source: std::io::Take<&'a mut dyn std::io::BufRead>,
     rem_len: &'a mut u64,
@@ -510,26 +488,31 @@ struct TextReader<'a> {
 impl std::io::Read for TextReader<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let len = self.source.read(buf)?;
+        if len == 0 && !buf.is_empty() && *self.rem_len != 0 {
+            return Err(unexpected_eof());
+        }
         *self.rem_len -= len as u64;
         Ok(len)
-    }
-
-    fn read_exact(&mut self, buf: &mut [u8]) -> std::io::Result<()> {
-        self.source.read_exact(buf)?;
-        *self.rem_len -= buf.len() as u64;
-        Ok(())
     }
 }
 
 impl std::io::BufRead for TextReader<'_> {
     fn fill_buf(&mut self) -> std::io::Result<&[u8]> {
-        self.source.fill_buf()
+        let buf = self.source.fill_buf()?;
+        if buf.is_empty() && *self.rem_len != 0 {
+            return Err(unexpected_eof());
+        }
+        Ok(buf)
     }
 
     fn consume(&mut self, amount: usize) {
         self.source.consume(amount);
         *self.rem_len -= amount as u64;
     }
+}
+
+fn unexpected_eof() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::UnexpectedEof, UNEXPECTED_EOF_MSG)
 }
 
 type RecordHeader = FHashMap<Vec<u8>, Vec<u8>>;
@@ -546,7 +529,7 @@ fn parse_header(r: &mut dyn std::io::BufRead) -> Result<Option<RecordHeader>, Re
     }
     let mut map = FHashMap::default();
     while buf != b"\n" {
-        let line = buf.strip_suffix(b"\n").ok_or(ReadError::BrokenHeader)?;
+        let line = buf.strip_suffix(b"\n").ok_or(ReadError::UnexpectedEof)?;
 
         let sep_pos = line
             .windows(2)
@@ -562,6 +545,36 @@ fn parse_header(r: &mut dyn std::io::BufRead) -> Result<Option<RecordHeader>, Re
 }
 
 type Properties = FHashMap<Vec<u8>, Option<Vec<u8>>>;
+
+fn read_properties(
+    r: &mut dyn std::io::BufRead,
+    len: u64,
+    is_delta: bool,
+) -> Result<Properties, ReadError> {
+    let mut prop_stream = r.take(len);
+    match parse_properties(&mut prop_stream, is_delta) {
+        Ok(props) => {
+            if prop_stream.limit() != 0 {
+                Err(ReadError::BrokenProperties)
+            } else {
+                Ok(props)
+            }
+        }
+        Err(e) => match e.kind() {
+            std::io::ErrorKind::InvalidData => Err(ReadError::BrokenProperties),
+            std::io::ErrorKind::UnexpectedEof => {
+                // With the limit reached, it is the properties that overrun
+                // their declared length, not the dump that ends early.
+                if prop_stream.limit() == 0 {
+                    Err(ReadError::BrokenProperties)
+                } else {
+                    Err(ReadError::UnexpectedEof)
+                }
+            }
+            _ => Err(ReadError::Io(e)),
+        },
+    }
+}
 
 fn parse_properties(
     r: &mut dyn std::io::BufRead,
@@ -642,4 +655,76 @@ fn parse_properties(
     }
 
     Ok(props)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read as _;
+
+    use super::{DumpReader, ReadError, Record, UNEXPECTED_EOF_MSG};
+
+    const HEADER: &[u8] = b"SVN-fs-dump-format-version: 2\n\n";
+    const REV_RECORD: &[u8] = b"Revision-number: 1\n\
+        Prop-content-length: 26\n\
+        Content-length: 26\n\
+        \n\
+        K 3\nkey\nV 3\nabc\nPROPS-END\n";
+    const NODE_RECORD: &[u8] = b"Node-path: file\n\
+        Node-kind: file\n\
+        Node-action: add\n\
+        Prop-content-length: 10\n\
+        Text-content-length: 5\n\
+        Content-length: 15\n\
+        \n\
+        PROPS-END\n\
+        abcd\n";
+
+    fn read_dump(mut dump: &[u8]) -> Result<usize, ReadError> {
+        let mut reader = DumpReader::new(&mut dump)?;
+        let mut num_records = 0;
+        while let Some(record) = reader.next_record()? {
+            if matches!(record, Record::Node(ref node) if node.text.is_some()) {
+                reader.text_reader().read_to_end(&mut Vec::new())?;
+            }
+            num_records += 1;
+        }
+        Ok(num_records)
+    }
+
+    #[test]
+    fn test_truncated_dump() {
+        let dump = [HEADER, REV_RECORD, b"\n", NODE_RECORD, b"\n\n"].concat();
+        let rev_end = HEADER.len() + REV_RECORD.len();
+        let node_end = rev_end + 1 + NODE_RECORD.len();
+
+        for len in 0..=dump.len() {
+            let result = read_dump(&dump[..len]);
+            if len == HEADER.len() {
+                assert_eq!(result.unwrap(), 0);
+            } else if len == rev_end || len == rev_end + 1 {
+                assert_eq!(result.unwrap(), 1);
+            } else if len >= node_end {
+                assert_eq!(result.unwrap(), 2);
+            } else {
+                // The error comes from the header, the properties or the text.
+                let error = result.unwrap_err().to_string();
+                assert!(error.ends_with(UNEXPECTED_EOF_MSG), "{len}: {error}");
+            }
+        }
+    }
+
+    #[test]
+    fn test_properties_overrun() {
+        let rev_record = b"Revision-number: 1\n\
+            Prop-content-length: 20\n\
+            Content-length: 20\n\
+            \n\
+            K 3\nkey\nV 3\nabc\nPROPS-END\n";
+        let dump = [HEADER, rev_record, b"\n"].concat();
+
+        assert!(matches!(
+            read_dump(&dump).unwrap_err(),
+            ReadError::BrokenProperties,
+        ));
+    }
 }
