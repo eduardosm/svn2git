@@ -1,0 +1,63 @@
+svn-dump-source: compressed-lz4
+svn-dump-split-before:
+  # At a record boundary
+  - "Revision-number: 2"
+  # Inside the text of a node
+  - "second line"
+
+svn-revs:
+  - props:
+      svn:log: first commit
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: trunk/x
+        kind: file
+        action: add
+        text: "x\n"
+  - props:
+      svn:log: second commit
+    nodes:
+      - path: trunk/y
+        kind: file
+        action: add
+        text: "first line\nsecond line\n"
+  - props:
+      svn:log: third commit
+    nodes:
+      - path: trunk/z
+        kind: file
+        action: add
+        text: "z\n"
+
+conv-params: |
+  branches = ["trunk"]
+  head = "trunk"
+
+git-revs:
+  - rev: trunk~2
+    parents: []
+    tree:
+      x:
+        type: normal
+        data: "x\n"
+  - rev: trunk~1
+    tree:
+      x:
+        type: normal
+        data: "x\n"
+      y:
+        type: normal
+        data: "first line\nsecond line\n"
+  - rev: trunk~0
+    tree:
+      x:
+        type: normal
+        data: "x\n"
+      y:
+        type: normal
+        data: "first line\nsecond line\n"
+      z:
+        type: normal
+        data: "z\n"

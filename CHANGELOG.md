@@ -2,6 +2,17 @@
 
 ## 0.4.1 (unreleased)
 
+### Fixed
+
+- All the streams of a compressed dump made of several concatenated streams are
+  now read. Previously, only the first stream of dumps compressed with gzip,
+  bzip2, XZ or LZ4 was read, and the rest of the history was silently lost.
+  As a consequence, dumps compressed with gzip, XZ or LZ4 that are followed by
+  data that is not another stream are now rejected, except for the zero padding
+  that `gzip` and `xz` accept.
+- Dumps that end in the middle of a record are now always reported as such,
+  instead of causing a panic in some cases.
+
 ### Other
 
 - MSRV has been bumped to 1.95.

@@ -54,40 +54,19 @@ pub(crate) fn run_test(test_path: &Path) -> Result<(), String> {
             .map_err(|e| format!("failed to write {conv_params_path:?}: {e}"))?;
 
         let svn_dump_path = temp_dir.join("svn-dump");
-        let svn_dump = make_svn_dump(&test_def);
-        let svn_dump = match test_def.svn_dump_source {
-            defs::SvnDumpSource::Uncompressed => svn_dump,
-            defs::SvnDumpSource::CompressedXz => {
-                liblzma::encode_all(&mut svn_dump.as_slice(), 6).unwrap()
-            }
-            defs::SvnDumpSource::CompressedGzip => {
-                let mut compressed = Vec::new();
-                let mut encoder =
-                    flate2::write::GzEncoder::new(&mut compressed, flate2::Compression::default());
-                encoder.write_all(&svn_dump).unwrap();
-                encoder.finish().unwrap();
-                compressed
-            }
-            defs::SvnDumpSource::CompressedBzip2 => {
-                let mut compressed = Vec::new();
-                let mut encoder =
-                    bzip2::write::BzEncoder::new(&mut compressed, bzip2::Compression::default());
-                encoder.write_all(&svn_dump).unwrap();
-                encoder.finish().unwrap();
-                compressed
-            }
-            defs::SvnDumpSource::CompressedZstd => {
-                zstd::encode_all(&mut svn_dump.as_slice(), 3).unwrap()
-            }
-            defs::SvnDumpSource::CompressedLz4 => {
-                let mut compressed = Vec::new();
-                let mut encoder = lz4_flex::frame::FrameEncoder::new(&mut compressed);
-                encoder.write_all(&svn_dump).unwrap();
-                encoder.finish().unwrap();
-                compressed
-            }
-        };
-        std::fs::write(&svn_dump_path, svn_dump)
+        let mut svn_dump = make_svn_dump(&test_def);
+        if let Some(ref marker) = test_def.svn_dump_truncate_before {
+            svn_dump.truncate(find_in_dump(&svn_dump, marker)?);
+        }
+        let mut svn_dump_file = Vec::new();
+        let mut rem_svn_dump = svn_dump.as_slice();
+        for marker in test_def.svn_dump_split_before.iter() {
+            let part;
+            (part, rem_svn_dump) = rem_svn_dump.split_at(find_in_dump(rem_svn_dump, marker)?);
+            svn_dump_file.extend(compress_svn_dump(&test_def.svn_dump_source, part));
+        }
+        svn_dump_file.extend(compress_svn_dump(&test_def.svn_dump_source, rem_svn_dump));
+        std::fs::write(&svn_dump_path, svn_dump_file)
             .map_err(|e| format!("failed to write {svn_dump_path:?}: {e}"))?;
 
         let git_repo_path = temp_dir.join("converted.git");
@@ -333,6 +312,43 @@ fn make_svn_dump(test_def: &defs::Test) -> Vec<u8> {
     }
 
     dump
+}
+
+fn find_in_dump(dump: &[u8], marker: &[u8]) -> Result<usize, String> {
+    dump.windows(marker.len())
+        .position(|window| window == marker)
+        .ok_or_else(|| format!("\"{}\" not found in SVN dump", marker.escape_ascii()))
+}
+
+fn compress_svn_dump(source: &defs::SvnDumpSource, mut svn_dump: &[u8]) -> Vec<u8> {
+    match source {
+        defs::SvnDumpSource::Uncompressed => svn_dump.to_vec(),
+        defs::SvnDumpSource::CompressedXz => liblzma::encode_all(&mut svn_dump, 6).unwrap(),
+        defs::SvnDumpSource::CompressedGzip => {
+            let mut compressed = Vec::new();
+            let mut encoder =
+                flate2::write::GzEncoder::new(&mut compressed, flate2::Compression::default());
+            encoder.write_all(svn_dump).unwrap();
+            encoder.finish().unwrap();
+            compressed
+        }
+        defs::SvnDumpSource::CompressedBzip2 => {
+            let mut compressed = Vec::new();
+            let mut encoder =
+                bzip2::write::BzEncoder::new(&mut compressed, bzip2::Compression::default());
+            encoder.write_all(svn_dump).unwrap();
+            encoder.finish().unwrap();
+            compressed
+        }
+        defs::SvnDumpSource::CompressedZstd => zstd::encode_all(&mut svn_dump, 3).unwrap(),
+        defs::SvnDumpSource::CompressedLz4 => {
+            let mut compressed = Vec::new();
+            let mut encoder = lz4_flex::frame::FrameEncoder::new(&mut compressed);
+            encoder.write_all(svn_dump).unwrap();
+            encoder.finish().unwrap();
+            compressed
+        }
+    }
 }
 
 fn push_svn_prop(k: &[u8], v: Option<&[u8]>, out: &mut Vec<u8>) {
