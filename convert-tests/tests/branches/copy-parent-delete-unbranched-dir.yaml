@@ -1,0 +1,86 @@
+svn-revs:
+  - props:
+      svn:log: create proj1
+    nodes:
+      - path: proj1
+        kind: dir
+        action: add
+      - path: proj1/trunk
+        kind: dir
+        action: add
+      - path: proj1/trunk/x
+        kind: file
+        action: add
+        text: "file x\n"
+      - path: proj1/docs
+        kind: dir
+        action: add
+      - path: proj1/docs/y
+        kind: file
+        action: add
+        text: "file y\n"
+      - path: proj1/data
+        kind: dir
+        action: add
+      - path: proj1/data/z
+        kind: file
+        action: add
+        text: "file z\n"
+  - props:
+      svn:log: copy proj1 to proj2 without docs and with an ignore
+    nodes:
+      - path: proj2
+        kind: dir
+        action: add
+        copy-from-path: proj1
+        props:
+          svn:ignore: "*.o"
+      - path: proj2/docs
+        kind: dir
+        action: delete
+
+conv-params: |
+  branches = [
+    "proj1/trunk",
+    "proj2/trunk",
+  ]
+  unbranched-name = "unbranched"
+  head = "proj1/trunk"
+
+git-refs:
+  - refs/heads/proj1/trunk
+  - refs/heads/proj2/trunk
+  - refs/heads/unbranched
+
+git-revs:
+  - rev: proj2/trunk~0
+    parents: [proj1/trunk~0]
+    tree:
+      x:
+        type: normal
+        data: "file x\n"
+  - rev: unbranched~0
+    parents: [unbranched~1]
+    tree:
+      proj1:
+        type: dir
+      proj1/data:
+        type: dir
+      proj1/data/z:
+        type: normal
+        data: "file z\n"
+      proj1/docs:
+        type: dir
+      proj1/docs/y:
+        type: normal
+        data: "file y\n"
+      proj2:
+        type: dir
+      proj2/.gitignore:
+        type: normal
+        data: "# ignores from svn:ignore\n/*.o\n"
+      proj2/data:
+        type: dir
+      proj2/data/z:
+        type: normal
+        data: "file z\n"

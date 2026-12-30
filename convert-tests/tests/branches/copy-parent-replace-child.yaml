@@ -1,0 +1,79 @@
+svn-revs:
+  - props:
+      svn:log: create trunk, branches1/b1 and branches1/b2
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: trunk/x
+        kind: file
+        action: add
+        text: "trunk x\n"
+      - path: branches1
+        kind: dir
+        action: add
+      - path: branches1/b1
+        kind: dir
+        action: add
+      - path: branches1/b1/x
+        kind: file
+        action: add
+        text: "b1 x\n"
+      - path: branches1/b2
+        kind: dir
+        action: add
+      - path: branches1/b2/y
+        kind: file
+        action: add
+        text: "file y\n"
+  - props:
+      svn:log: copy branches1 to branches2, replacing b1 with trunk
+    nodes:
+      - path: branches2
+        kind: dir
+        action: add
+        copy-from-path: branches1
+      - path: branches2/b1
+        kind: dir
+        action: replace
+        copy-from-path: trunk
+
+conv-params: |
+  branches = [
+    "trunk",
+    "branches1/*",
+    "branches2/*",
+  ]
+  head = "trunk"
+
+logs: |
+  D svn2git::convert::stage1: importing SVN revision 2
+  D svn2git::convert::stage1: creating branch/tag "branches2/b1" from "trunk"
+  D svn2git::convert::stage1: creating branch/tag "branches2/b2" from "branches1/b2"
+
+git-refs:
+  - refs/heads/trunk
+  - refs/heads/branches1/b1
+  - refs/heads/branches1/b2
+  - refs/heads/branches2/b1
+  - refs/heads/branches2/b2
+
+git-revs:
+  - rev: trunk~0
+    parents: []
+    tree:
+      x:
+        type: normal
+        data: "trunk x\n"
+  - rev: branches2/b1~0
+    parents: [trunk~0]
+    tree:
+      x:
+        type: normal
+        data: "trunk x\n"
+  - rev: branches2/b2~0
+    parents: [branches1/b2~0]
+    tree:
+      y:
+        type: normal
+        data: "file y\n"

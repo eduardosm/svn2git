@@ -1,0 +1,82 @@
+svn-revs:
+  - props:
+      svn:log: init dirs
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: branches
+        kind: dir
+        action: add
+      - path: tags
+        kind: dir
+        action: add
+  - props:
+      svn:log: create branch b1 from trunk
+    nodes:
+      - path: branches/b1
+        kind: dir
+        action: add
+        copy-from-path: trunk
+  - props:
+      svn:log: create x on b1
+    nodes:
+      - path: branches/b1/x
+        kind: file
+        action: add
+        text: "file x\n"
+  - props:
+      svn:log: copy branches/b1 to tags/t1
+    nodes:
+      - path: tags/t1
+        kind: dir
+        action: add
+        copy-from-path: branches/b1
+  - props:
+      svn:log: merge tags/t1 into trunk
+    nodes:
+      - path: trunk
+        kind: dir
+        action: change
+        props:
+          svn:mergeinfo: |
+            /branches/b1:2-3
+            /tags/t1:4
+      - path: trunk/x
+        kind: file
+        action: add
+        text: "file x\n"
+  - props:
+      svn:log: delete tags/t1
+    nodes:
+      - path: tags/t1
+        kind: dir
+        action: delete
+
+conv-params: |
+  branches = ["trunk", "branches/*"]
+  rename-branches."branches/*" = "*"
+
+  tags = ["tags/*"]
+  rename-tags."tags/*" = "*"
+
+  keep-deleted-tags = false
+  head = "trunk"
+
+git-refs:
+  - refs/heads/trunk
+  - refs/heads/b1
+
+git-revs:
+  - rev: b1~0
+    parents: [b1~1]
+    tree:
+      x:
+        type: normal
+        data: "file x\n"
+  - rev: trunk~0
+    parents: [trunk~1, b1~0]
+    tree:
+      x:
+        type: normal
+        data: "file x\n"

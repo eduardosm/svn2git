@@ -1,0 +1,62 @@
+svn-revs:
+  - props:
+      svn:log: create proj1
+    nodes:
+      - path: proj1
+        kind: dir
+        action: add
+      - path: proj1/trunk
+        kind: dir
+        action: add
+      - path: proj1/trunk/x
+        kind: file
+        action: add
+        text: "file x\n"
+      - path: proj1/branches
+        kind: dir
+        action: add
+      - path: proj1/branches/b1
+        kind: dir
+        action: add
+  - props:
+      svn:log: copy proj1 to proj2 without branches
+    nodes:
+      - path: proj2
+        kind: dir
+        action: add
+        copy-from-path: proj1
+      - path: proj2/branches
+        kind: dir
+        action: delete
+
+conv-params: |
+  branches = [
+    "proj1/trunk",
+    "proj1/branches/*",
+    "proj2/trunk",
+    "proj2/branches/*",
+  ]
+  head = "proj1/trunk"
+
+logs: |
+  D svn2git::convert::stage1: importing SVN revision 2
+  D svn2git::convert::stage1: creating branch/tag "proj2/trunk" from "proj1/trunk"
+
+git-refs:
+  - refs/heads/proj1/trunk
+  - refs/heads/proj1/branches/b1
+  - refs/heads/proj2/trunk
+
+git-revs:
+  - rev: proj1/trunk~0
+    parents: []
+    tree:
+      x:
+        type: normal
+        data: "file x\n"
+  - rev: proj2/trunk~0
+    parents: [proj1/trunk~0]
+    tree:
+      x:
+        type: normal
+        data: "file x\n"

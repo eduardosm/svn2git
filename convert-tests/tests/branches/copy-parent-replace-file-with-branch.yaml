@@ -1,0 +1,83 @@
+svn-revs:
+  - props:
+      svn:log: create trunk and branches1
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: trunk/x
+        kind: file
+        action: add
+        text: "file x\n"
+      - path: branches1
+        kind: dir
+        action: add
+      - path: branches1/b1
+        kind: file
+        action: add
+        text: "b1 is file\n"
+      - path: branches1/b2
+        kind: file
+        action: add
+        text: "b2 is file\n"
+  - props:
+      svn:log: copy branches1 to branches2, replacing the files with branches
+    nodes:
+      - path: branches2
+        kind: dir
+        action: add
+        copy-from-path: branches1
+      - path: branches2/b1
+        kind: dir
+        action: replace
+        copy-from-path: trunk
+      - path: branches2/b2
+        kind: file
+        action: delete
+      - path: branches2/b2
+        kind: dir
+        action: add
+      - path: branches2/b2/y
+        kind: file
+        action: add
+        text: "file y\n"
+
+conv-params: |
+  branches = [
+    "trunk",
+    "branches1/*",
+    "branches2/*",
+  ]
+  unbranched-name = "unbranched"
+  head = "trunk"
+
+git-refs:
+  - refs/heads/trunk
+  - refs/heads/branches2/b1
+  - refs/heads/branches2/b2
+  - refs/heads/unbranched
+
+git-revs:
+  - rev: branches2/b1~0
+    parents: [trunk~0]
+    tree:
+      x:
+        type: normal
+        data: "file x\n"
+  - rev: branches2/b2~0
+    parents: []
+    tree:
+      y:
+        type: normal
+        data: "file y\n"
+  - rev: unbranched~0
+    parents: [unbranched~1]
+    tree:
+      branches1:
+        type: dir
+      branches1/b1:
+        type: normal
+        data: "b1 is file\n"
+      branches1/b2:
+        type: normal
+        data: "b2 is file\n"

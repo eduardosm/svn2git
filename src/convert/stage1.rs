@@ -1019,34 +1019,33 @@ impl Stage<'_> {
                             });
                         }
                         DirClass::Branch(branch_path, _, subdir) => {
-                            let branch_ops = branches_ops.entry(branch_path.to_vec()).or_default();
                             if subdir == b"" {
-                                branch_ops.delete = true;
+                                self.delete_branch_in_ops(&mut branches_ops, branch_path);
                             } else {
+                                let branch_ops =
+                                    branches_ops.entry(branch_path.to_vec()).or_default();
                                 branch_ops.modify = true;
                                 branch_ops.required_in_mergeinfo = true;
                             }
                         }
                         DirClass::BranchParent => {
+                            // The deletion overrides everything done inside the
+                            // directory earlier in the revision. `tree_oid` does not
+                            // have those changes.
+                            let changed_branches: Vec<_> = branches_ops
+                                .keys()
+                                .filter(|path| is_inside_dir(path, &node_op.path))
+                                .cloned()
+                                .collect();
+                            for branch_path in changed_branches.iter() {
+                                self.delete_branch_in_ops(&mut branches_ops, branch_path);
+                            }
+
                             let dir_tree = self.get_svn_tree_node(tree_oid)?;
-                            for (entry_name, _) in dir_tree.entries.iter() {
-                                let item_path = concat_path(&node_op.path, entry_name);
-                                let item_entry = self
-                                    .svn_tree_ls(
-                                        self.root_rev_data.last().unwrap().svn_tree_oid,
-                                        &item_path,
-                                    )?
-                                    .ok_or_else(|| {
-                                        tracing::error!(
-                                            "missing path \"{}\" in svn tree",
-                                            item_path.escape_ascii(),
-                                        );
-                                        ConvertError
-                                    })?;
+                            for (entry_name, entry) in dir_tree.entries.iter() {
                                 pending.push_front(RootNodeOp {
-                                    path: item_path,
-                                    action: if let svn_tree::NodeEntry::Dir(item_hash) = item_entry
-                                    {
+                                    path: concat_path(&node_op.path, entry_name),
+                                    action: if let svn_tree::NodeEntry::Dir(item_hash) = *entry {
                                         RootNodeAction::DelDir(item_hash)
                                     } else {
                                         RootNodeAction::DelFile
@@ -1216,7 +1215,30 @@ impl Stage<'_> {
             }
         }
 
-        Ok((unbranched_ops, branches_ops))
+        Ok((net_unbranched_ops(unbranched_ops), branches_ops))
+    }
+
+    /// Records the deletion of a branch in the operations of a revision.
+    ///
+    /// The deletion overrides the previous operations of the revision on the
+    /// branch. Nothing is left of a branch created in the same revision.
+    fn delete_branch_in_ops(
+        &self,
+        branches_ops: &mut BTreeMap<Vec<u8>, BranchOps>,
+        branch_path: &[u8],
+    ) {
+        // `live_branches` has the branches at the end of the previous revision.
+        if self.live_branches.contains_key(branch_path) {
+            branches_ops.insert(
+                branch_path.to_vec(),
+                BranchOps {
+                    delete: true,
+                    ..BranchOps::default()
+                },
+            );
+        } else {
+            branches_ops.remove(branch_path);
+        }
     }
 
     fn make_unbranched_tree(
@@ -2069,6 +2091,43 @@ pub(crate) fn concat_path(a: &[u8], b: &[u8]) -> Vec<u8> {
         r.extend(b);
         r
     }
+}
+
+/// Removes the operations overridden by a later deletion.
+///
+/// The remaining operations that add or modify something refer to paths that
+/// exist at the end of the revision. Deletions are kept, since they can be
+/// needed to remove what was there in the previous revision.
+fn net_unbranched_ops(ops: Vec<UnbranchedNodeOp>) -> Vec<UnbranchedNodeOp> {
+    let mut deleted_paths = FHashSet::default();
+    let mut net_ops = Vec::with_capacity(ops.len());
+    for op in ops.into_iter().rev() {
+        match op.action {
+            UnbranchedNodeAction::DelFile | UnbranchedNodeAction::DelDir => {
+                deleted_paths.insert(op.path.clone());
+                net_ops.push(op);
+            }
+            UnbranchedNodeAction::ModFile
+            | UnbranchedNodeAction::AddDir
+            | UnbranchedNodeAction::CopyDir(..)
+            | UnbranchedNodeAction::ModDir(_) => {
+                let mut path = op.path.as_slice();
+                while !path.is_empty() && !deleted_paths.contains(path) {
+                    path = get_path_base_dir(path);
+                }
+                if path.is_empty() {
+                    net_ops.push(op);
+                }
+            }
+        }
+    }
+    net_ops.reverse();
+    net_ops
+}
+
+fn is_inside_dir(path: &[u8], dir_path: &[u8]) -> bool {
+    path.strip_prefix(dir_path)
+        .is_some_and(|rem| rem.starts_with(b"/"))
 }
 
 fn get_path_base_dir(path: &[u8]) -> &[u8] {

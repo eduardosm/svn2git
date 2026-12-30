@@ -1,0 +1,69 @@
+svn-revs:
+  - props:
+      svn:log: create branches1 with a branch and two files
+    nodes:
+      - path: branches1
+        kind: dir
+        action: add
+      - path: branches1/b1
+        kind: dir
+        action: add
+      - path: branches1/b1/x
+        kind: file
+        action: add
+        text: "file x\n"
+      - path: branches1/README
+        kind: file
+        action: add
+        text: "readme\n"
+      - path: branches1/NOTES
+        kind: file
+        action: add
+        text: "notes\n"
+  - props:
+      svn:log: copy branches1 to branches2 without README
+    nodes:
+      - path: branches2
+        kind: dir
+        action: add
+        copy-from-path: branches1
+      - path: branches2/README
+        kind: file
+        action: delete
+
+conv-params: |
+  branches = [
+    "branches1/*",
+    "branches2/*",
+  ]
+  unbranched-name = "unbranched"
+  head = "branches1/b1"
+
+git-refs:
+  - refs/heads/branches1/b1
+  - refs/heads/branches2/b1
+  - refs/heads/unbranched
+
+git-revs:
+  - rev: branches2/b1~0
+    parents: [branches1/b1~0]
+    tree:
+      x:
+        type: normal
+        data: "file x\n"
+  - rev: unbranched~0
+    parents: [unbranched~1]
+    tree:
+      branches1:
+        type: dir
+      branches1/NOTES:
+        type: normal
+        data: "notes\n"
+      branches1/README:
+        type: normal
+        data: "readme\n"
+      branches2:
+        type: dir
+      branches2/NOTES:
+        type: normal
+        data: "notes\n"
