@@ -12,6 +12,12 @@
   that `gzip` and `xz` accept.
 - Dumps that end in the middle of a record are now always reported as such,
   instead of causing a panic in some cases.
+- Fix panic or error when a directory that contains branches or tags is copied or
+  replaced, and some of those branches or tags, or some of the files and other
+  directories in it, are deleted or replaced in the same revision.
+- Fix panic when `keep-deleted-tags` is `false` and another branch or tag was
+  created from a deleted tag, such as when a tag is renamed, or a deleted tag was
+  merged into a branch.
 
 ### Other
 

@@ -1,0 +1,82 @@
+svn-revs:
+  - props:
+      svn:log: create branches1/b1 and branches1/b2
+    nodes:
+      - path: branches1
+        kind: dir
+        action: add
+      - path: branches1/b1
+        kind: dir
+        action: add
+      - path: branches1/b1/x
+        kind: file
+        action: add
+        text: "old x\n"
+      - path: branches1/b2
+        kind: dir
+        action: add
+  - props:
+      svn:log: modify branches1/b1
+    nodes:
+      - path: branches1/b1/x
+        kind: file
+        action: change
+        text: "new x\n"
+  # Copy of a working copy in which only b1 is updated to revision 2.
+  - props:
+      svn:log: copy branches1 to branches2
+    nodes:
+      - path: branches2
+        kind: dir
+        action: add
+        copy-from-path: branches1
+        copy-from-rev: 1
+      - path: branches2/b1
+        kind: dir
+        action: delete
+      - path: branches2/b1
+        kind: dir
+        action: add
+        copy-from-path: branches1/b1
+        copy-from-rev: 2
+
+conv-params: |
+  branches = [
+    "branches1/*",
+    "branches2/*",
+  ]
+  head = "branches1/b1"
+
+logs: |
+  D svn2git::convert::stage1: importing SVN revision 3
+  D svn2git::convert::stage1: creating branch/tag "branches2/b1" from "branches1/b1"
+  D svn2git::convert::stage1: creating branch/tag "branches2/b2" from "branches1/b2"
+
+git-refs:
+  - refs/heads/branches1/b1
+  - refs/heads/branches1/b2
+  - refs/heads/branches2/b1
+  - refs/heads/branches2/b2
+
+git-revs:
+  - rev: branches1/b1~1
+    parents: []
+    tree:
+      x:
+        type: normal
+        data: "old x\n"
+  - rev: branches1/b1~0
+    parents: [branches1/b1~1]
+    tree:
+      x:
+        type: normal
+        data: "new x\n"
+  - rev: branches2/b1~0
+    parents: [branches1/b1~0]
+    tree:
+      x:
+        type: normal
+        data: "new x\n"
+  - rev: branches2/b2~0
+    parents: [branches1/b2~0]
+    tree: {}

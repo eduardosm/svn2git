@@ -424,40 +424,40 @@ impl Stage<'_> {
 
         assert_eq!(branch_data.rev_map.len(), 1);
 
-        let git_tag_meta = self
-            .metadata_maker
-            .make_git_tag_meta(
-                self.stage1_out.svn_uuid.as_ref(),
-                self.stage1_out.root_rev_data[root_commit].svn_rev,
-                branch_path,
-                &self.stage1_out.root_rev_data[root_commit].svn_rev_props,
-            )
-            .map_err(|e| {
-                tracing::error!("failed to make git tag metadata: {e}");
-                ConvertError
-            })?;
-
         let target_rev = branch_rev_data.parent.unwrap();
         let target_commit_oid = self.branch_rev_git_data[&target_rev].git_commit_oid;
 
-        let git_tag_oid = self.git_import.put(
-            gix_object::Tag {
-                target: target_commit_oid,
-                target_kind: gix_object::Kind::Commit,
-                name: self.refs_names[&branch]
-                    .strip_prefix("refs/tags/")
-                    .unwrap()
-                    .into(),
-                tagger: git_tag_meta.tagger,
-                message: git_tag_meta.message.into(),
-                signature: None,
-            },
-            None,
-        )?;
-
+        // A deleted tag that is not kept can still be reachable from other
+        // branches and tags, which need its target commit.
         if !branch_data.deleted || self.options.keep_deleted_tags {
-            self.git_import
-                .set_ref(&self.refs_names[&branch], git_tag_oid);
+            let git_tag_meta = self
+                .metadata_maker
+                .make_git_tag_meta(
+                    self.stage1_out.svn_uuid.as_ref(),
+                    self.stage1_out.root_rev_data[root_commit].svn_rev,
+                    branch_path,
+                    &self.stage1_out.root_rev_data[root_commit].svn_rev_props,
+                )
+                .map_err(|e| {
+                    tracing::error!("failed to make git tag metadata: {e}");
+                    ConvertError
+                })?;
+
+            let ref_name = &self.refs_names[&branch];
+            let git_tag_oid = self.git_import.put(
+                gix_object::Tag {
+                    target: target_commit_oid,
+                    target_kind: gix_object::Kind::Commit,
+                    name: ref_name.strip_prefix("refs/tags/").unwrap().into(),
+                    tagger: git_tag_meta.tagger,
+                    message: git_tag_meta.message.into(),
+                    signature: None,
+                },
+                None,
+            )?;
+            self.git_import.set_ref(ref_name, git_tag_oid);
+
+            tracing::debug!("created tag \"{}\"", branch_path.escape_ascii());
         }
 
         self.branch_rev_git_data.insert(
@@ -468,8 +468,6 @@ impl Stage<'_> {
                 cherrypicks: BTreeSet::new(),
             },
         );
-
-        tracing::debug!("created tag \"{}\"", branch_path.escape_ascii());
 
         Ok(())
     }

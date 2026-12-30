@@ -1,0 +1,68 @@
+svn-revs:
+  - props:
+      svn:log: init dirs
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: tags
+        kind: dir
+        action: add
+      - path: branches
+        kind: dir
+        action: add
+  - props:
+      svn:log: commit on trunk
+    nodes:
+      - path: trunk/x
+        kind: file
+        action: add
+        text: "x\n"
+  - props:
+      svn:log: copy trunk to tags/t1
+    nodes:
+      - path: tags/t1
+        kind: dir
+        action: add
+        copy-from-path: trunk
+  - props:
+      svn:log: copy tags/t1 to branches/b1
+    nodes:
+      - path: branches/b1
+        kind: dir
+        action: add
+        copy-from-path: tags/t1
+  - props:
+      svn:log: delete tags/t1
+    nodes:
+      - path: tags/t1
+        kind: dir
+        action: delete
+
+conv-params: |
+  branches = ["trunk", "branches/*"]
+  rename-branches."branches/*" = "*"
+
+  tags = ["tags/*"]
+  rename-tags."tags/*" = "*"
+
+  keep-deleted-tags = false
+  head = "trunk"
+
+git-refs:
+  - refs/heads/trunk
+  - refs/heads/b1
+
+git-revs:
+  - rev: trunk~0
+    parents: [trunk~1]
+    tree:
+      x:
+        type: normal
+        data: "x\n"
+  - rev: b1~0
+    parents: [trunk~0]
+    tree:
+      x:
+        type: normal
+        data: "x\n"

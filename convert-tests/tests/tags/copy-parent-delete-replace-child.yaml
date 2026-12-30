@@ -1,0 +1,93 @@
+svn-revs:
+  - props:
+      svn:log: init dirs
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: releases
+        kind: dir
+        action: add
+  - props:
+      svn:log: commit on trunk
+    nodes:
+      - path: trunk/x
+        kind: file
+        action: add
+        text: "1\n"
+  - props:
+      svn:log: create releases/t1
+    nodes:
+      - path: releases/t1
+        kind: dir
+        action: add
+        copy-from-path: trunk
+  - props:
+      svn:log: create releases/t2
+    nodes:
+      - path: releases/t2
+        kind: dir
+        action: add
+        copy-from-path: trunk
+  - props:
+      svn:log: commit on trunk
+    nodes:
+      - path: trunk/x
+        kind: file
+        action: change
+        text: "2\n"
+  - props:
+      svn:log: copy releases to tags without t1 and with another t2
+    nodes:
+      - path: tags
+        kind: dir
+        action: add
+        copy-from-path: releases
+      - path: tags/t1
+        kind: dir
+        action: delete
+      - path: tags/t2
+        kind: dir
+        action: replace
+        copy-from-path: trunk
+
+conv-params: |
+  branches = ["trunk"]
+
+  tags = ["releases/*", "tags/*"]
+  rename-tags."releases/*" = "r-*"
+  rename-tags."tags/*" = "*"
+
+  head = "trunk"
+
+logs: |
+  D svn2git::convert::stage1: importing SVN revision 6
+  D svn2git::convert::stage1: creating branch/tag "tags/t2" from "trunk"
+
+git-refs:
+  - refs/heads/trunk
+  - refs/tags/r-t1
+  - refs/tags/r-t2
+  - refs/tags/t2
+
+git-tags:
+  - tag: r-t1
+    rev: trunk~1
+  - tag: r-t2
+    rev: trunk~1
+  - tag: t2
+    rev: trunk~0
+
+git-revs:
+  - rev: trunk~1
+    parents: [trunk~2]
+    tree:
+      x:
+        type: normal
+        data: "1\n"
+  - rev: trunk~0
+    parents: [trunk~1]
+    tree:
+      x:
+        type: normal
+        data: "2\n"
