@@ -66,6 +66,21 @@
   This is useful when SVN branches are created by copying only a subdirectory
   of another branch instead of the entire branch.
 
+  The content outside of the subdirectory stays as it was in the source branch
+  when the partial branch was created, since Subversion merges into the partial
+  branch do not change it. Therefore, a merge is only converted to a Git merge
+  if the merged branch has no other changes outside of the subdirectory.
+  Otherwise, it is converted to a regular commit, like a cherry-pick. This has
+  the following consequences:
+
+  * After a lasting change outside of the subdirectory in the source branch,
+    later merges from it into the partial branch become regular commits.
+  * If a revision merges several branches, one with such changes is enough to
+    make the whole revision a regular commit.
+
+  This way, merging the partial branch with Git does not revert the changes that
+  other branches made outside of the subdirectory.
+
   **Note:** This feature is experimental.
 
   <u>Example</u>
