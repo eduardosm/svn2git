@@ -4,7 +4,7 @@ use std::sync::{Arc, Condvar, Mutex};
 
 use gix_hash::ObjectId;
 
-use super::super::delta;
+use super::super::{delta, hasher};
 use super::ImportError;
 use crate::FHashMap;
 
@@ -203,7 +203,7 @@ impl TempStorage {
         raw_obj: Vec<u8>,
         delta_base: Option<ObjectId>,
     ) -> Result<ObjectId, ImportError> {
-        let obj_id = gix_object::compute_hash(self.data.hash_kind, obj_kind, &raw_obj)
+        let obj_id = hasher::hash_object(self.data.hash_kind, obj_kind, &raw_obj)
             .map_err(super::convert_hash_error)?;
 
         if raw_obj.len() <= self.data.large_threshold {
@@ -440,7 +440,7 @@ impl<'a> TempStorageWriter<'a> {
         match self.state {
             TempStorageWriterState::Buf(buf) => {
                 let obj_id =
-                    gix_object::compute_hash(self.temp_storage.data.hash_kind, self.obj_kind, &buf)
+                    hasher::hash_object(self.temp_storage.data.hash_kind, self.obj_kind, &buf)
                         .map_err(super::convert_hash_error)?;
                 self.temp_storage
                     .insert_raw_normal(obj_id, self.obj_kind, buf, self.delta_base)?;
@@ -736,26 +736,15 @@ impl Data {
                     error: e,
                 })?;
             let mut tmp_file = lz4_flex::frame::FrameDecoder::new(tmp_file);
-            gix_object::compute_stream_hash(
-                self.hash_kind,
-                obj_kind,
-                &mut tmp_file,
-                obj_size,
-                &mut gix_utils::progress::Discard,
-                &std::sync::atomic::AtomicBool::new(false),
-            )
-            .map_err(|e| {
-                // Only a SHA-1 collision attack is classified as corruption,
-                // read errors are not.
-                if e.is_corrupted() {
-                    super::convert_hash_error(e)
-                } else {
-                    ImportError::ReadFileError {
+            hasher::hash_object_stream(self.hash_kind, obj_kind, obj_size, &mut tmp_file).map_err(
+                |e| match e {
+                    hasher::HashStreamError::Read(e) => ImportError::ReadFileError {
                         path: tmp_path.clone(),
-                        error: std::io::Error::other(e),
-                    }
-                }
-            })?
+                        error: e,
+                    },
+                    hasher::HashStreamError::Collision(e) => super::convert_hash_error(e),
+                },
+            )?
         };
 
         let mut objs_info = self.objs_info.lock().unwrap();

@@ -5,6 +5,7 @@ use gix_hash::ObjectId;
 use gix_object::ObjectRef;
 use gix_object::tree::EntryKind;
 
+use super::hasher;
 use crate::{FHashMap, FHashSet};
 
 mod change_set;
@@ -51,7 +52,7 @@ pub(crate) enum ImportError {
         error: std::io::Error,
     },
     Sha1Collision {
-        error: Box<dyn std::error::Error + Send + Sync>,
+        hash: ObjectId,
     },
 }
 
@@ -115,18 +116,15 @@ impl std::fmt::Display for ImportError {
             Self::OtherIoError { ref error } => {
                 write!(f, "{error}")
             }
-            Self::Sha1Collision { ref error } => {
-                write!(f, "{error}")
+            Self::Sha1Collision { hash } => {
+                write!(f, "SHA-1 collision attack with hash {hash}")
             }
         }
     }
 }
 
-fn convert_hash_error(error: impl std::error::Error + Send + Sync + 'static) -> ImportError {
-    // Computing a hash only fails when a SHA-1 collision attack is detected.
-    ImportError::Sha1Collision {
-        error: Box::new(error),
-    }
+fn convert_hash_error(error: hasher::CollisionError) -> ImportError {
+    ImportError::Sha1Collision { hash: error.digest }
 }
 
 /// Tree entries outside of a sub-path, with their full paths as keys.
@@ -632,7 +630,7 @@ fn write_pack_data(
             path: pack_data_tmp_path.clone(),
             error: e,
         })?;
-    let mut pack_data_file = gix_hash::io::Write::new(pack_data_file, hash_kind);
+    let mut pack_data_file = hasher::HashWriter::new(pack_data_file, hash_kind);
 
     let mut pack_data_offset = 0;
 
@@ -704,12 +702,7 @@ fn write_pack_data(
         cb(ImportFinishProgress::Write(i + 1, num_objects));
     }
 
-    let pack_hash = pack_data_file
-        .hash
-        .try_finalize()
-        .map_err(convert_hash_error)?;
-
-    let pack_data_file = pack_data_file.inner;
+    let (pack_data_file, pack_hash) = pack_data_file.finish().map_err(convert_hash_error)?;
     file_write_all(&pack_data_file, &pack_data_tmp_path, pack_hash.as_bytes())?;
 
     file_flush(pack_data_file, &pack_data_tmp_path)?;
@@ -781,7 +774,7 @@ fn write_pack_index(
             error: e,
         })?;
     let pack_index_file = std::io::BufWriter::new(pack_index_file);
-    let mut pack_index_file = gix_hash::io::Write::new(pack_index_file, pack_hash.kind());
+    let mut pack_index_file = hasher::HashWriter::new(pack_index_file, pack_hash.kind());
 
     // Pack header
     file_write_all(&mut pack_index_file, &pack_index_path, b"\xFFtOc")?;
@@ -846,11 +839,7 @@ fn write_pack_index(
     file_write_all(&mut pack_index_file, &pack_index_path, pack_hash.as_bytes())?;
 
     // Index checksum
-    let index_hash = pack_index_file
-        .hash
-        .try_finalize()
-        .map_err(convert_hash_error)?;
-    let mut pack_index_file = pack_index_file.inner;
+    let (mut pack_index_file, index_hash) = pack_index_file.finish().map_err(convert_hash_error)?;
 
     file_write_all(
         &mut pack_index_file,

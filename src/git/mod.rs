@@ -1,4 +1,5 @@
 mod delta;
+mod hasher;
 mod import;
 
 pub(crate) use import::{
