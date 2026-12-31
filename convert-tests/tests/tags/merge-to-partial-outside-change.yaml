@@ -1,0 +1,104 @@
+svn-revs:
+  - no: 1
+    props:
+      svn:log: init directories
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: tags
+        kind: dir
+        action: add
+  - no: 2
+    props:
+      svn:log: init trunk
+    nodes:
+      - path: trunk/x
+        kind: dir
+        action: add
+      - path: trunk/x/A
+        kind: file
+        action: add
+        text: "file A\n"
+      - path: trunk/y
+        kind: dir
+        action: add
+      - path: trunk/y/B
+        kind: file
+        action: add
+        text: "file B\n"
+  - no: 3
+    props:
+      svn:log: modify A and B
+    nodes:
+      - path: trunk/x/A
+        kind: file
+        action: change
+        text: "modified A\n"
+      - path: trunk/y/B
+        kind: file
+        action: change
+        text: "modified B\n"
+  - no: 4
+    props:
+      svn:log: create tag t1 from trunk/x:2 and merge trunk:3
+    nodes:
+      - path: tags/t1
+        kind: dir
+        action: add
+        copy-from-path: trunk/x
+        copy-from-rev: 2
+        props:
+          svn:mergeinfo: |
+            /trunk/x:3
+      - path: tags/t1/A
+        kind: file
+        action: change
+        text: "modified A\n"
+
+conv-params: |
+  branches = [
+    "trunk",
+  ]
+  tags = [
+    "tags/*",
+  ]
+  rename-branches."trunk" = "master"
+  partial-tags = [
+    "tags/*",
+  ]
+
+  head = "trunk"
+
+logs: |
+  D svn2git::convert::stage2: emitting branch commits and tags for SVN revision 4
+  D svn2git::convert::stage2: cherrypick: "trunk"@3
+  D svn2git::convert::stage2: committed on branch "tags/t1"
+
+git-revs:
+  - rev: master~0
+    parents: [master~1]
+    tree:
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "modified A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "modified B\n"
+  - rev: tags/t1~0
+    parents: [master~1]
+    tree:
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "modified A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "file B\n"

@@ -1,7 +1,9 @@
 mod delta;
 mod import;
 
-pub(crate) use import::{ChangeSet, ImportFinishProgress, Importer, ObjectReader, ObjectWriter};
+pub(crate) use import::{
+    ChangeSet, ImportFinishProgress, Importer, ObjectReader, ObjectWriter, OutsideEntries,
+};
 
 pub(crate) fn legalize_branch_name(raw_name: &[u8]) -> String {
     fn legalize_component(name: &mut String) {

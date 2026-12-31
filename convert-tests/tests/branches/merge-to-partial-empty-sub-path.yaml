@@ -1,0 +1,174 @@
+svn-revs:
+  - no: 1
+    props:
+      svn:log: init directories
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: branches
+        kind: dir
+        action: add
+  - no: 2
+    props:
+      svn:log: init trunk
+    nodes:
+      - path: trunk/x
+        kind: dir
+        action: add
+      - path: trunk/x/sub_x
+        kind: dir
+        action: add
+      - path: trunk/x/sub_x/A
+        kind: file
+        action: add
+        text: "file A\n"
+      - path: trunk/y
+        kind: dir
+        action: add
+      - path: trunk/y/B
+        kind: file
+        action: add
+        text: "file B\n"
+  - no: 3
+    props:
+      svn:log: copy trunk/x/sub_x to branches/b1
+    nodes:
+      - path: branches/b1
+        kind: dir
+        action: add
+        copy-from-path: trunk/x/sub_x
+  - no: 4
+    props:
+      svn:log: delete A
+    nodes:
+      - path: trunk/x/sub_x/A
+        kind: file
+        action: delete
+  # Git trees do not have the empty directories x and x/sub_x.
+  - no: 5
+    props:
+      svn:log: merge trunk:3-4 into branches/b1
+    nodes:
+      - path: branches/b1
+        kind: dir
+        action: change
+        props:
+          svn:mergeinfo: |
+            /trunk/x/sub_x:3-4
+      - path: branches/b1/A
+        kind: file
+        action: delete
+  - no: 6
+    props:
+      svn:log: create A and C
+    nodes:
+      - path: trunk/x/sub_x/A
+        kind: file
+        action: add
+        text: "modified A\n"
+      - path: trunk/x/C
+        kind: file
+        action: add
+        text: "file C\n"
+  - no: 7
+    props:
+      svn:log: merge trunk:5-6 into branches/b1
+    nodes:
+      - path: branches/b1
+        kind: dir
+        action: change
+        props:
+          svn:mergeinfo: |
+            /trunk/x/sub_x:3-6
+      - path: branches/b1/A
+        kind: file
+        action: add
+        text: "modified A\n"
+
+conv-params: |
+  branches = [
+    "trunk",
+    "branches/*",
+  ]
+  rename-branches."trunk" = "master"
+  rename-branches."branches/*" = "*"
+  partial-branches = [
+    "branches/*",
+  ]
+
+  head = "trunk"
+
+logs: |
+  D svn2git::convert::stage2: emitting branch commits and tags for SVN revision 5
+  D svn2git::convert::stage2: candidate to be merged: "trunk"@4
+  D svn2git::convert::stage2: merging into "branches/b1"
+  D svn2git::convert::stage2: emitting branch commits and tags for SVN revision 7
+  D svn2git::convert::stage2: cherrypick: "trunk"@6
+  D svn2git::convert::stage2: committed on branch "branches/b1"
+
+git-revs:
+  - rev: master~1
+    parents: [master~2]
+    tree:
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "file B\n"
+  - rev: master~0
+    parents: [master~1]
+    tree:
+      x:
+        type: dir
+      x/C:
+        type: normal
+        data: "file C\n"
+      x/sub_x:
+        type: dir
+      x/sub_x/A:
+        type: normal
+        data: "modified A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "file B\n"
+  - rev: b1~2
+    parents: [master~2]
+    tree:
+      x:
+        type: dir
+      x/sub_x:
+        type: dir
+      x/sub_x/A:
+        type: normal
+        data: "file A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "file B\n"
+  - rev: b1~1
+    parents: [b1~2, master~1]
+    tree:
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "file B\n"
+  - rev: b1~0
+    parents: [b1~1]
+    tree:
+      x:
+        type: dir
+      x/sub_x:
+        type: dir
+      x/sub_x/A:
+        type: normal
+        data: "modified A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "file B\n"

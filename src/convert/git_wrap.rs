@@ -118,6 +118,20 @@ impl Importer {
         })
     }
 
+    pub(super) fn ls_outside(
+        &self,
+        root_oid: gix_hash::ObjectId,
+        sub_path: &[u8],
+    ) -> Result<git::OutsideEntries, ConvertError> {
+        self.importer.ls_outside(root_oid, sub_path).map_err(|e| {
+            tracing::error!(
+                "failed to ls outside of \"{}\" at {root_oid}: {e}",
+                sub_path.escape_ascii(),
+            );
+            ConvertError
+        })
+    }
+
     pub(crate) fn set_head(&mut self, head_ref: &str) {
         self.importer.set_head(head_ref);
     }

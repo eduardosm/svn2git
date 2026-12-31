@@ -129,6 +129,9 @@ fn convert_hash_error(error: impl std::error::Error + Send + Sync + 'static) -> 
     }
 }
 
+/// Tree entries outside of a sub-path, with their full paths as keys.
+pub(crate) type OutsideEntries = BTreeMap<Vec<u8>, (EntryKind, ObjectId)>;
+
 pub(crate) struct Importer {
     path: std::path::PathBuf,
     hash_kind: gix_hash::Kind,
@@ -337,6 +340,61 @@ impl Importer {
         }
 
         Ok(Some((cur_kind, cur_oid)))
+    }
+
+    /// Lists the entries of a tree that are outside of `sub_path`.
+    ///
+    /// Only the directories that contain `sub_path` are read, so other
+    /// directories are listed as a single entry. The ancestors of `sub_path`
+    /// are not listed, unless one of them is not a directory.
+    pub(crate) fn ls_outside(
+        &self,
+        root_oid: ObjectId,
+        sub_path: &[u8],
+    ) -> Result<OutsideEntries, ImportError> {
+        let mut outside_entries = OutsideEntries::new();
+        let mut dir_path = Vec::new();
+        let mut next_dir_oid = Some(root_oid);
+
+        let mut components = sub_path.split(|&c| c == b'/').peekable();
+        while let Some(component) = components.next()
+            && let Some(dir_oid) = next_dir_oid.take()
+        {
+            let (obj_kind, raw_obj) = self.get_raw(dir_oid)?;
+            assert_eq!(
+                obj_kind,
+                gix_object::Kind::Tree,
+                "unexpected object kind for {dir_oid}",
+            );
+
+            let dir_tree = gix_object::TreeRef::from_bytes(&raw_obj, self.hash_kind)
+                .unwrap_or_else(|_| {
+                    panic!("failed to parse object {dir_oid}");
+                });
+
+            let is_last_component = components.peek().is_none();
+            for entry in dir_tree.entries.iter() {
+                let entry_kind = entry.mode.kind();
+                if entry.filename == component {
+                    if is_last_component {
+                        continue;
+                    }
+                    if entry_kind == EntryKind::Tree {
+                        next_dir_oid = Some(entry.oid.into());
+                        continue;
+                    }
+                }
+
+                let mut entry_path = dir_path.clone();
+                entry_path.extend_from_slice(entry.filename);
+                outside_entries.insert(entry_path, (entry_kind, entry.oid.into()));
+            }
+
+            dir_path.extend_from_slice(component);
+            dir_path.push(b'/');
+        }
+
+        Ok(outside_entries)
     }
 
     pub(crate) fn set_head(&mut self, head_ref: &str) {

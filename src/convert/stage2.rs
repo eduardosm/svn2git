@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, VecDeque};
 use super::options::Options;
 use super::{ConvertError, GitMetaMaker, git_wrap, stage1};
 use crate::term_out::ProgressPrint;
-use crate::{FHashMap, git};
+use crate::{FHashMap, FHashSet, git};
 
 pub(super) fn run(
     progress_print: &ProgressPrint,
@@ -34,6 +34,10 @@ pub(super) fn run(
 
 struct BranchRevGitData {
     git_commit_oid: gix_hash::ObjectId,
+    /// Merges that are parents of the Git commit
+    git_merges: Vec<usize>,
+    /// Merges that could be parents of the Git commit, which only has them if
+    /// there are no cherry-picks
     merges: BTreeSet<usize>,
     cherrypicks: BTreeSet<usize>,
 }
@@ -322,7 +326,7 @@ impl Stage<'_> {
 
         let (new_merges, new_cherrypicks) =
             if self.options.enable_merges && branch_rev_data.parent.is_some() {
-                self.analyze_merges(reachable_revs, branch_rev)
+                self.analyze_merges(reachable_revs, branch_rev)?
             } else {
                 (BTreeSet::new(), BTreeSet::new())
             };
@@ -337,7 +341,7 @@ impl Stage<'_> {
                 self.stage1_out.root_rev_data[self.stage1_out.branch_rev_data[merge].root_rev]
                     .svn_rev,
             );
-            git_merges.push(self.branch_rev_git_data[&merge].git_commit_oid);
+            git_merges.push(merge);
         }
 
         for &cherrypick in new_cherrypicks.iter() {
@@ -378,9 +382,9 @@ impl Stage<'_> {
             })?;
 
         let parents = parent_commit
-            .map(|c| self.branch_rev_git_data[&c].git_commit_oid)
-            .into_iter()
-            .chain(git_merges)
+            .iter()
+            .chain(git_merges.iter())
+            .map(|c| self.branch_rev_git_data[c].git_commit_oid)
             .collect();
 
         let git_commit_oid = self.git_import.put(
@@ -405,6 +409,7 @@ impl Stage<'_> {
             branch_rev,
             BranchRevGitData {
                 git_commit_oid,
+                git_merges,
                 merges: new_merges,
                 cherrypicks: new_cherrypicks,
             },
@@ -464,6 +469,7 @@ impl Stage<'_> {
             branch_rev,
             BranchRevGitData {
                 git_commit_oid: target_commit_oid,
+                git_merges: Vec::new(),
                 merges: BTreeSet::new(),
                 cherrypicks: BTreeSet::new(),
             },
@@ -476,14 +482,14 @@ impl Stage<'_> {
         &self,
         reachable_revs: &BTreeSet<usize>,
         branch_commit: usize,
-    ) -> (BTreeSet<usize>, BTreeSet<usize>) {
+    ) -> Result<(BTreeSet<usize>, BTreeSet<usize>), ConvertError> {
         if !Self::has_svn_merges(
             self.options.avoid_fully_reverted_merges,
             self.stage1_out,
             reachable_revs,
             branch_commit,
         ) {
-            return (BTreeSet::new(), BTreeSet::new());
+            return Ok((BTreeSet::new(), BTreeSet::new()));
         }
 
         let parent_commit = self.stage1_out.branch_rev_data[branch_commit]
@@ -495,20 +501,7 @@ impl Stage<'_> {
         // ... and all the merged commits
         let mut merged_history = BTreeSet::new();
 
-        // Traverse parents to gather all cherry-picks and merged commits
-        let mut visit_queue = VecDeque::new();
-        visit_queue.push_back(parent_commit);
-        while let Some(mut some_commit) = visit_queue.pop_front() {
-            while merged_history.insert(some_commit) {
-                inh_cherrypicks.extend(&self.branch_rev_git_data[&some_commit].cherrypicks);
-                visit_queue.extend(&self.branch_rev_git_data[&some_commit].merges);
-
-                some_commit = match self.stage1_out.branch_rev_data[some_commit].parent {
-                    Some(c) => c,
-                    None => break,
-                };
-            }
-        }
+        self.gather_merged_history(parent_commit, &mut merged_history, &mut inh_cherrypicks);
 
         // Gather SVN merges
         let mut svn_merges = BTreeSet::<usize>::new();
@@ -528,6 +521,8 @@ impl Stage<'_> {
 
         let mut new_merges = BTreeSet::new();
         let mut new_cherrypicks = BTreeSet::new();
+
+        let mut visit_queue = VecDeque::new();
 
         // Try to convert new SVN merges into git merges
         // This loop relies on `svn_merges` being an ordered set
@@ -605,6 +600,19 @@ impl Stage<'_> {
             }
         }
 
+        let safe_merges = self.filter_partial_branch_merges(branch_commit, &new_merges)?;
+        if safe_merges != new_merges {
+            // Everything that is not merged by the remaining merges stays as
+            // cherry-pick.
+            merged_history.clear();
+            inh_cherrypicks.clear();
+            for &commit in std::iter::once(&parent_commit).chain(safe_merges.iter()) {
+                self.gather_merged_history(commit, &mut merged_history, &mut inh_cherrypicks);
+            }
+            new_cherrypicks = svn_merges;
+            new_merges = safe_merges;
+        }
+
         // Inherited cherry-picks are not new cherry-picks
         for &inh_cerrypick in inh_cherrypicks.iter() {
             new_cherrypicks.remove(&inh_cerrypick);
@@ -614,7 +622,214 @@ impl Stage<'_> {
             new_cherrypicks.remove(&merged_commit);
         }
 
-        (new_merges, new_cherrypicks)
+        Ok((new_merges, new_cherrypicks))
+    }
+
+    /// Adds a commit, its ancestors and everything merged into them to
+    /// `merged_history`, and their cherry-picks to `cherrypicks`.
+    fn gather_merged_history(
+        &self,
+        commit: usize,
+        merged_history: &mut BTreeSet<usize>,
+        cherrypicks: &mut BTreeSet<usize>,
+    ) {
+        let mut visit_queue = VecDeque::new();
+        visit_queue.push_back(commit);
+        while let Some(mut some_commit) = visit_queue.pop_front() {
+            while merged_history.insert(some_commit) {
+                cherrypicks.extend(&self.branch_rev_git_data[&some_commit].cherrypicks);
+                visit_queue.extend(&self.branch_rev_git_data[&some_commit].merges);
+
+                some_commit = match self.stage1_out.branch_rev_data[some_commit].parent {
+                    Some(c) => c,
+                    None => break,
+                };
+            }
+        }
+    }
+
+    /// Returns the merges that do not affect the content outside of the
+    /// sub-path of a partial branch.
+    ///
+    /// Subversion only merges the content of the sub-path into a partial
+    /// branch, and the rest of the Git tree stays as it was when the branch was
+    /// created. A Git merge parent that has other changes outside of the
+    /// sub-path would make Git believe that the partial branch reverted them,
+    /// and merging the partial branch elsewhere would revert them there too.
+    ///
+    /// All the merges are returned if the branch is not partial.
+    fn filter_partial_branch_merges(
+        &self,
+        branch_commit: usize,
+        merges: &BTreeSet<usize>,
+    ) -> Result<BTreeSet<usize>, ConvertError> {
+        let branch_rev_data = &self.stage1_out.branch_rev_data[branch_commit];
+        let sub_path = &self.stage1_out.branch_data[branch_rev_data.branch].partial_sub_path;
+        if sub_path.is_empty() || merges.is_empty() {
+            return Ok(merges.clone());
+        }
+
+        let dst_entries = self
+            .git_import
+            .ls_outside(branch_rev_data.tree_oid, sub_path)?;
+        let mut parent_history = FHashSet::default();
+        self.extend_git_history(&mut parent_history, branch_rev_data.parent.unwrap());
+
+        let mut candidates = merges.clone();
+        loop {
+            let safe_merges = self.apply_partial_branch_merges(
+                sub_path,
+                &dst_entries,
+                parent_history.clone(),
+                candidates,
+            )?;
+            if safe_merges.len() == 1 {
+                return Ok(safe_merges);
+            }
+
+            // Git can merge the parents in another order, so each merge also has
+            // to be safe after all the other ones.
+            let mut unsafe_merge = None;
+            for &merge in safe_merges.iter() {
+                let mut dst_history = parent_history.clone();
+                for &other_merge in safe_merges.iter().filter(|&&m| m != merge) {
+                    self.extend_git_history(&mut dst_history, other_merge);
+                }
+                if !self.is_outside_kept(sub_path, &dst_entries, &dst_history, merge)? {
+                    unsafe_merge = Some(merge);
+                    break;
+                }
+            }
+            let Some(unsafe_merge) = unsafe_merge else {
+                return Ok(safe_merges);
+            };
+            candidates = safe_merges;
+            candidates.remove(&unsafe_merge);
+        }
+    }
+
+    /// Returns the merges that can be applied one after another without
+    /// affecting the content outside of `sub_path`.
+    fn apply_partial_branch_merges(
+        &self,
+        sub_path: &[u8],
+        dst_entries: &git::OutsideEntries,
+        mut dst_history: FHashSet<usize>,
+        mut pending: BTreeSet<usize>,
+    ) -> Result<BTreeSet<usize>, ConvertError> {
+        let mut safe_merges = BTreeSet::new();
+        loop {
+            let mut rejected = BTreeSet::new();
+            // Starting with the newest ones, merges that are ancestors of other
+            // merges are already in the history when their turn comes.
+            for &merge in pending.iter().rev() {
+                if dst_history.contains(&merge) {
+                    continue;
+                }
+                if self.is_outside_kept(sub_path, dst_entries, &dst_history, merge)? {
+                    self.extend_git_history(&mut dst_history, merge);
+                    safe_merges.insert(merge);
+                } else {
+                    rejected.insert(merge);
+                }
+            }
+
+            // A merge can make others safe by adding better merge bases.
+            if rejected.is_empty() || rejected.len() == pending.len() {
+                return Ok(safe_merges);
+            }
+            pending = rejected;
+        }
+    }
+
+    /// Checks whether a three-way merge of `src_commit` would leave the content
+    /// outside of `sub_path` as it is in the destination.
+    ///
+    /// Each entry has to be the same in the source and the destination, or
+    /// unchanged in the source since all the merge bases.
+    fn is_outside_kept(
+        &self,
+        sub_path: &[u8],
+        dst_entries: &git::OutsideEntries,
+        dst_history: &FHashSet<usize>,
+        src_commit: usize,
+    ) -> Result<bool, ConvertError> {
+        let ls_outside = |commit: usize| {
+            self.git_import
+                .ls_outside(self.stage1_out.branch_rev_data[commit].tree_oid, sub_path)
+        };
+
+        let src_entries = ls_outside(src_commit)?;
+        let different_paths: BTreeSet<_> = src_entries
+            .keys()
+            .chain(dst_entries.keys())
+            .filter(|&path| src_entries.get(path) != dst_entries.get(path))
+            .collect();
+        if different_paths.is_empty() {
+            return Ok(true);
+        }
+
+        for merge_base in self.find_merge_bases(dst_history, src_commit) {
+            let base_entries = ls_outside(merge_base)?;
+            if different_paths
+                .iter()
+                .any(|&path| src_entries.get(path) != base_entries.get(path))
+            {
+                return Ok(false);
+            }
+        }
+
+        Ok(true)
+    }
+
+    /// Finds the best common ancestors of `src_commit` and the commits of
+    /// `dst_history` in Git.
+    fn find_merge_bases(
+        &self,
+        dst_history: &FHashSet<usize>,
+        src_commit: usize,
+    ) -> BTreeSet<usize> {
+        // Commits always have a greater index than their parents, so visiting
+        // the greatest index first visits each commit only once.
+        let mut merge_bases = BTreeSet::new();
+        let mut pending = BTreeSet::from([src_commit]);
+        while let Some(commit) = pending.pop_last() {
+            if dst_history.contains(&commit) {
+                merge_bases.insert(commit);
+            } else {
+                pending.extend(self.git_parents(commit));
+            }
+        }
+
+        // Discard the ancestors of other common ancestors.
+        if merge_bases.len() > 1 {
+            pending.extend(merge_bases.iter().flat_map(|&c| self.git_parents(c)));
+            while let Some(commit) = pending.pop_last()
+                && merge_bases.first().is_some_and(|&first| commit >= first)
+            {
+                merge_bases.remove(&commit);
+                pending.extend(self.git_parents(commit));
+            }
+        }
+
+        merge_bases
+    }
+
+    /// Adds a commit and its ancestors in Git to `history`.
+    fn extend_git_history(&self, history: &mut FHashSet<usize>, commit: usize) {
+        let mut pending = vec![commit];
+        while let Some(commit) = pending.pop() {
+            if history.insert(commit) {
+                pending.extend(self.git_parents(commit));
+            }
+        }
+    }
+
+    fn git_parents(&self, commit: usize) -> impl Iterator<Item = usize> {
+        self.stage1_out.branch_rev_data[commit]
+            .parent
+            .into_iter()
+            .chain(self.branch_rev_git_data[&commit].git_merges.iter().copied())
     }
 
     fn has_svn_merges(

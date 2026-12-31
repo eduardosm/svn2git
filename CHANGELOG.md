@@ -18,6 +18,15 @@
 - Fix panic when `keep-deleted-tags` is `false` and another branch or tag was
   created from a deleted tag, such as when a tag is renamed, or a deleted tag was
   merged into a branch.
+- A merge into a partial branch is now only converted to a Git merge if the
+  merged branch has no other changes outside of the subdirectory of the partial
+  branch. Otherwise, it is converted to a regular commit. Previously, merging
+  the converted partial branch with Git could silently revert those changes.
+- Copies of a directory whose `svn:mergeinfo` is the same as in the source are
+  no longer considered changes that a merge has to include. Previously, some
+  merges from a branch created by such a copy were not converted to Git merges
+  when the dump was made with `svnadmin dump`, but they were with
+  `svnrdump dump`.
 
 ### Other
 

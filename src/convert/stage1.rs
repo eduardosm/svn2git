@@ -749,10 +749,20 @@ impl Stage<'_> {
 
                             let metadata =
                                 meta::DirMetadata::from_props(&props.properties, prev_metadata);
-                            metadata_oid = Some(
-                                self.git_import
-                                    .put_blob(metadata.serialize(), prev_metadata_oid)?,
-                            );
+                            let new_metadata_oid = self
+                                .git_import
+                                .put_blob(metadata.serialize(), prev_metadata_oid)?;
+
+                            // Whether the properties of a copied directory are
+                            // present in the dump when they are the same as in
+                            // the source depends on the tool that made the
+                            // dump, so they are only considered when they are
+                            // different.
+                            if node_action == svn::dump::NodeAction::Change
+                                || prev_metadata_oid != Some(new_metadata_oid)
+                            {
+                                metadata_oid = Some(new_metadata_oid);
+                            }
                         } else {
                             // Keep `metadata_oid` as `None`:
                             //  * Preserve metadata from existing or copied directory

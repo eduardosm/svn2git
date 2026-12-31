@@ -1,0 +1,253 @@
+svn-revs:
+  - no: 1
+    props:
+      svn:log: init directories
+    nodes:
+      - path: trunk
+        kind: dir
+        action: add
+      - path: branches
+        kind: dir
+        action: add
+  - no: 2
+    props:
+      svn:log: init trunk
+    nodes:
+      - path: trunk/x
+        kind: dir
+        action: add
+      - path: trunk/x/A
+        kind: file
+        action: add
+        text: "file A\n"
+      - path: trunk/y
+        kind: dir
+        action: add
+      - path: trunk/y/B
+        kind: file
+        action: add
+        text: "file B\n"
+      - path: trunk/D
+        kind: file
+        action: add
+        text: "file D\n"
+  - no: 3
+    props:
+      svn:log: copy trunk to branches/b2
+    nodes:
+      - path: branches/b2
+        kind: dir
+        action: add
+        copy-from-path: trunk
+  - no: 4
+    props:
+      svn:log: modify B in b2
+    nodes:
+      - path: branches/b2/y/B
+        kind: file
+        action: change
+        text: "modified B\n"
+  - no: 5
+    props:
+      svn:log: copy branches/b2/x to branches/b1
+    nodes:
+      - path: branches/b1
+        kind: dir
+        action: add
+        copy-from-path: branches/b2/x
+  - no: 6
+    props:
+      svn:log: copy trunk to branches/b3
+    nodes:
+      - path: branches/b3
+        kind: dir
+        action: add
+        copy-from-path: trunk
+  - no: 7
+    props:
+      svn:log: modify B and D in b3
+    nodes:
+      - path: branches/b3/y/B
+        kind: file
+        action: change
+        text: "modified B\n"
+      - path: branches/b3/D
+        kind: file
+        action: change
+        text: "modified D\n"
+  - no: 8
+    props:
+      svn:log: merge b3:6-7 into trunk
+    nodes:
+      - path: trunk
+        kind: dir
+        action: change
+        props:
+          svn:mergeinfo: |
+            /branches/b3:6-7
+      - path: trunk/y/B
+        kind: file
+        action: change
+        text: "modified B\n"
+      - path: trunk/D
+        kind: file
+        action: change
+        text: "modified D\n"
+  - no: 9
+    props:
+      svn:log: restore D
+    nodes:
+      - path: trunk/D
+        kind: file
+        action: change
+        text: "file D\n"
+  - no: 10
+    props:
+      svn:log: restore B and D in b3
+    nodes:
+      - path: branches/b3/y/B
+        kind: file
+        action: change
+        text: "file B\n"
+      - path: branches/b3/D
+        kind: file
+        action: change
+        text: "file D\n"
+      - path: branches/b3/x/A
+        kind: file
+        action: change
+        text: "modified A\n"
+  # Merging trunk:9 also merges b3:7, so b3:10 restores B with respect to the
+  # merged history.
+  - no: 11
+    props:
+      svn:log: merge trunk:3-9 and b3:6-10 into branches/b1
+    nodes:
+      - path: branches/b1
+        kind: dir
+        action: change
+        props:
+          svn:mergeinfo: |
+            /branches/b3/x:6-10
+            /trunk/x:3-9
+      - path: branches/b1/A
+        kind: file
+        action: change
+        text: "modified A\n"
+
+conv-params: |
+  branches = [
+    "trunk",
+    "branches/*",
+  ]
+  rename-branches."trunk" = "master"
+  rename-branches."branches/*" = "*"
+  partial-branches = [
+    "branches/*",
+  ]
+
+  head = "trunk"
+
+logs: |
+  D svn2git::convert::stage2: emitting branch commits and tags for SVN revision 11
+  D svn2git::convert::stage2: candidate to be merged: "trunk"@9
+  D svn2git::convert::stage2: cherrypick: "branches/b3"@10
+  D svn2git::convert::stage2: not merging into "branches/b1" due to 1 cherry-pick(s)
+
+git-revs:
+  - rev: master~1
+    parents: [master~2, b3~1]
+    tree:
+      D:
+        type: normal
+        data: "modified D\n"
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "file A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "modified B\n"
+  - rev: master~0
+    parents: [master~1]
+    tree:
+      D:
+        type: normal
+        data: "file D\n"
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "file A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "modified B\n"
+  - rev: b3~1
+    parents: [b3~2]
+    tree:
+      D:
+        type: normal
+        data: "modified D\n"
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "file A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "modified B\n"
+  - rev: b3~0
+    parents: [b3~1]
+    tree:
+      D:
+        type: normal
+        data: "file D\n"
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "modified A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "file B\n"
+  - rev: b1~1
+    parents: [b2~0]
+    tree:
+      D:
+        type: normal
+        data: "file D\n"
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "file A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "modified B\n"
+  - rev: b1~0
+    parents: [b1~1]
+    tree:
+      D:
+        type: normal
+        data: "file D\n"
+      x:
+        type: dir
+      x/A:
+        type: normal
+        data: "modified A\n"
+      y:
+        type: dir
+      y/B:
+        type: normal
+        data: "modified B\n"
